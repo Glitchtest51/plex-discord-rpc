@@ -109,7 +109,7 @@ type cachedThumb struct {
 }
 
 func getPublicThumbURL(guid string, plexUAT string, plexClientID string) string {
-	if !strings.HasPrefix(guid, "plex://") {
+	if plexUAT == "" || !strings.HasPrefix(guid, "plex://") {
 		return ""
 	}
 
@@ -174,6 +174,17 @@ func getPublicThumbURL(guid string, plexUAT string, plexClientID string) string 
 }
 
 func getMediaServerToken(media plexMediaItem, plexUAT string, plexClientID string, host string) string {
+	playbackURL, err := url.Parse(media.URL)
+	if err == nil && playbackURL.Host == host {
+		token := playbackURL.Query().Get("X-Plex-Token")
+		if token != "" {
+			return token
+		}
+	}
+	if plexUAT == "" {
+		return ""
+	}
+
 	req, e := http.NewRequest("GET", "https://clients.plex.tv/api/v2/resources?includeHttps=1", nil)
 	if e != nil {
 		return ""
@@ -361,7 +372,7 @@ func getMediaInfo() (info mediaInfo, err error) {
 	// plex
 	var media plexMediaItem
 	plexUAT := strings.Trim(getString("user-data/plex/user-access-token"), "\"")
-	if err != nil {
+	if err != nil && err.Error() != "property not found" && err.Error() != "property unavailable" {
 		return
 	}
 	plexClientID := strings.Trim(getString("user-data/plex/client-id"), "\"")
@@ -400,7 +411,7 @@ func getMediaInfo() (info mediaInfo, err error) {
 		info.title = metadataItem.Title
 	}
 
-	if media.URL != "" && plexUAT != "" && plexClientID != "" && !metadataItem.IsAdult {
+	if media.URL != "" && plexClientID != "" && !metadataItem.IsAdult {
 		// Public Plex Artwork
 		var thumbPath string
 		var lookupGuid string
@@ -441,6 +452,7 @@ func getMediaInfo() (info mediaInfo, err error) {
 
 				var imageURL = ""
 				if token != "" {
+					token = url.QueryEscape(token)
 					switch metadataItem.Type {
 					case "episode":
 						if metadataItem.ParentThumb != "" {
